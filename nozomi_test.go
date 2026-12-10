@@ -155,3 +155,37 @@ func TestStateIsBounded(t *testing.T) {
 		t.Fatalf("seen=%d set=%d, want %d", len(s.Seen), len(s.set), maxSeen)
 	}
 }
+
+func TestOneShotTestPostDoesNotTouchState(t *testing.T) {
+	h := newHarness(t)
+	stateFile := filepath.Join(t.TempDir(), "state.json")
+	n := h.courier(t, stateFile)
+	n.Poll(context.Background()) // seed: empty feed
+
+	h.items = []string{rssItem("new", "Newest"), rssItem("old", "Older")}
+	cfg := config{FeedURL: h.feed.URL, WebhookURL: h.hook.URL, StateFile: stateFile}
+
+	var out strings.Builder
+	if err := oneShot(context.Background(), http.DefaultClient, cfg, DefaultRender, false, &out); err != nil {
+		t.Fatal(err)
+	}
+	if len(h.posts) != 0 || !json.Valid([]byte(out.String())) {
+		t.Fatalf("-print posted %v or printed invalid JSON: %s", h.posts, out.String())
+	}
+
+	if err := oneShot(context.Background(), http.DefaultClient, cfg, DefaultRender, true, io.Discard); err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Join(h.posts, ","); got != "Newest" {
+		t.Fatalf("-test posted %s, want Newest", got)
+	}
+
+	// The real loop still delivers both, because the test POST didn't record anything.
+	h.posts = nil
+	if err := h.courier(t, stateFile).Poll(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Join(h.posts, ","); got != "Older,Newest" {
+		t.Fatalf("after test POST, loop posted %s, want Older,Newest", got)
+	}
+}

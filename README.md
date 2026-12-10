@@ -85,6 +85,25 @@ ENV TEMPLATE_FILE=/etc/nozomi/card.json.tmpl
 
 The template is read once at startup, so restart the container after you edit it.
 
+## Test POST
+
+Two one-off flags, both using the newest item in the feed. Neither reads nor writes the state file,
+so a test never stops the real loop from delivering that item.
+
+```sh
+# Render with your template and print the JSON. Sends nothing, needs no WEBHOOK_URL.
+docker run --rm -v "$PWD/examples:/etc/nozomi:ro" \
+  -e TEMPLATE_FILE=/etc/nozomi/discord.json.tmpl nozomi -print
+
+# Actually POST it once to the webhook, then exit (exit code 1 + the webhook's reply on failure).
+docker run --rm -v "$PWD/examples:/etc/nozomi:ro" \
+  -e TEMPLATE_FILE=/etc/nozomi/discord.json.tmpl \
+  -e WEBHOOK_URL='https://discord.com/api/webhooks/…' nozomi -test
+
+# Against an already-running container's settings (compose):
+docker compose run --rm nozomi-discord -test
+```
+
 ## Teams and Discord at once
 
 One Nozomi carries to one webhook. For several destinations, run one container per destination.

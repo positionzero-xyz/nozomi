@@ -1,9 +1,11 @@
-// Nozomi carries new articles from an RSS/Atom feed to a Microsoft Teams webhook.
+// Nozomi carries new articles from an RSS/Atom feed to a webhook (Teams, Discord, ...).
 package main
 
 import (
 	"context"
+	"flag"
 	"fmt"
+	"io"
 	"log/slog"
 	"net/http"
 	"os"
@@ -20,7 +22,7 @@ type config struct {
 	TemplateFile string
 }
 
-func loadConfig() (config, error) {
+func loadConfig(needWebhook bool) (config, error) {
 	c := config{
 		FeedURL:      os.Getenv("FEED_URL"),
 		WebhookURL:   os.Getenv("WEBHOOK_URL"),
@@ -28,8 +30,11 @@ func loadConfig() (config, error) {
 		TemplateFile: os.Getenv("TEMPLATE_FILE"),
 		Interval:     10 * time.Minute,
 	}
-	if c.FeedURL == "" || c.WebhookURL == "" {
-		return c, fmt.Errorf("FEED_URL and WEBHOOK_URL are required")
+	if c.FeedURL == "" {
+		return c, fmt.Errorf("FEED_URL is required")
+	}
+	if needWebhook && c.WebhookURL == "" {
+		return c, fmt.Errorf("WEBHOOK_URL is required")
 	}
 	if v := os.Getenv("POLL_INTERVAL"); v != "" {
 		d, err := time.ParseDuration(v)
@@ -49,16 +54,15 @@ func envOr(k, def string) string {
 }
 
 func main() {
-	log := slog.New(slog.NewTextHandler(os.Stdout, nil))
-	cfg, err := loadConfig()
+	printOnly := flag.Bool("print", false, "render the newest feed item with the template, print the JSON, and exit (sends nothing)")
+	testPost := flag.Bool("test", false, "POST the newest feed item to WEBHOOK_URL once and exit (state is not touched)")
+	flag.Parse()
+
+	log := slog.New(slog.NewTextHandler(os.Stderr, nil))
+	cfg, err := loadConfig(!*printOnly)
 	if err != nil {
 		log.Error("config", "err", err)
 		os.Exit(2)
-	}
-	state, exists, err := LoadState(cfg.StateFile)
-	if err != nil {
-		log.Error("load state", "file", cfg.StateFile, "err", err)
-		os.Exit(1)
 	}
 
 	render, tmplName := Render(DefaultRender), "built-in"
@@ -72,9 +76,23 @@ func main() {
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	client := &http.Client{Timeout: 30 * time.Second}
 
+	if *printOnly || *testPost {
+		if err := oneShot(ctx, client, cfg, render, *testPost, os.Stdout); err != nil {
+			log.Error("one-shot failed", "err", err)
+			os.Exit(1)
+		}
+		return
+	}
+
+	state, exists, err := LoadState(cfg.StateFile)
+	if err != nil {
+		log.Error("load state", "file", cfg.StateFile, "err", err)
+		os.Exit(1)
+	}
 	n := &Nozomi{
-		Client:  &http.Client{Timeout: 30 * time.Second},
+		Client:  client,
 		FeedURL: cfg.FeedURL, Webhook: cfg.WebhookURL, Render: render,
 		State: state, Seeded: exists, Log: log,
 	}
@@ -93,6 +111,33 @@ func main() {
 		case <-t.C:
 		}
 	}
+}
+
+// oneShot renders the newest feed item and either prints it (send=false) or
+// POSTs it to the webhook (send=true). It never reads or writes state, so a
+// test delivery can't make Nozomi skip a real one later.
+func oneShot(ctx context.Context, c *http.Client, cfg config, render Render, send bool, out io.Writer) error {
+	items, err := FetchFeed(ctx, c, cfg.FeedURL)
+	if err != nil {
+		return err
+	}
+	if len(items) == 0 {
+		return fmt.Errorf("feed has no items to test with")
+	}
+	it := items[0]
+	if !send {
+		b, err := render(it)
+		if err != nil {
+			return err
+		}
+		_, err = fmt.Fprintf(out, "%s\n", b)
+		return err
+	}
+	if err := PostItem(ctx, c, cfg.WebhookURL, render, it); err != nil {
+		return err
+	}
+	_, err = fmt.Fprintf(out, "test POST delivered: %s\n", it.Title)
+	return err
 }
 
 // Nozomi is the courier: one Poll fetches the feed and delivers anything new.
