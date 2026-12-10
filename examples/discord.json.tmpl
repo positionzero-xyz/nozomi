@@ -1,0 +1,24 @@
+{{- /*
+  Nozomi template for a Discord webhook (Server Settings → Integrations → Webhooks).
+  Use the webhook URL as WEBHOOK_URL. Discord answers 204 No Content, which Nozomi counts as delivered.
+
+  Discord limits: embed title 256 chars, description 4096.
+  allowed_mentions.parse = [] stops feed text from pinging @everyone or anyone else.
+  color is decimal RGB: 15958048 = #F38020 (Cloudflare orange).
+  timestamp is only sent when the feed gives a date; Discord rejects an empty one.
+*/ -}}
+{
+  "username": "Nozomi",
+  "allowed_mentions": {"parse": []},
+  "embeds": [{
+    "author": {"name": "Cloudflare Zero Wire", "url": "https://radar.cloudflare.com/zero-wire"},
+    "title": {{json (printf "🚨 %s" .Title | trunc 250)}},
+    "url": {{json .Link}},
+    "description": {{json (.Summary | trunc 1000)}},
+    {{- with date "2006-01-02T15:04:05Z07:00" .Published}}
+    "timestamp": {{json .}},
+    {{- end}}
+    "color": 15958048,
+    "footer": {"text": "Delivered by Nozomi"}
+  }]
+}

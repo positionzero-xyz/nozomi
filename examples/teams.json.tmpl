@@ -1,0 +1,34 @@
+{{- /*
+  Nozomi message template: the whole JSON body POSTed to the webhook.
+  Mount it into the container and point TEMPLATE_FILE at it.
+
+  Fields:  .Title .Link .Summary (plain text) .SummaryHTML .Published .ID
+  Helpers: json   -> JSON-escaped literal, quotes included: {{json .Title}}
+           trunc  -> {{.Summary | trunc 300}}
+           date   -> {{date "2 Jan 2006" .Published}}  ("" if the feed has no date)
+
+  Always put text inside {{json ...}}; never write "{{.Title}}" yourself.
+  Nozomi refuses to start if this file doesn't render to valid JSON.
+*/ -}}
+{
+  "type": "message",
+  "attachments": [{
+    "contentType": "application/vnd.microsoft.card.adaptive",
+    "content": {
+      "$schema": "http://adaptivecards.io/schemas/adaptive-card.json",
+      "type": "AdaptiveCard",
+      "version": "1.4",
+      "body": [
+        {"type": "TextBlock", "text": "Cloudflare Zero Wire", "size": "Small", "isSubtle": true},
+        {"type": "TextBlock", "text": {{json (printf "🚨 %s" .Title)}},
+         "weight": "Bolder", "size": "Medium", "color": "Attention", "wrap": true},
+        {"type": "TextBlock", "text": {{json (printf "Reviewed %s" (date "2 Jan 2006" .Published))}},
+         "isSubtle": true, "spacing": "None", "size": "Small"},
+        {"type": "TextBlock", "text": {{json (.Summary | trunc 300)}}, "wrap": true}
+      ],
+      "actions": [
+        {"type": "Action.OpenUrl", "title": "Open advisory", "url": {{json .Link}}}
+      ]
+    }
+  }]
+}
