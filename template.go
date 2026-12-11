@@ -52,11 +52,11 @@ var templateFuncs = template.FuncMap{
 // and a backslash so a template that forgets {{json ...}} fails now, not on the
 // first advisory that happens to contain one.
 var sampleItem = Item{
-	ID:        "nozomi-startup-check@2026-01-01",
+	ID:        "nozomi-startup-check@2018-04-21",
 	Title:     `Sample "quoted" title with a back\slash`,
 	Link:      "https://example.com/advisory?a=1&b=2",
 	Summary:   "<p>Line one.</p>\n<p>Line \"two\".</p>",
-	Published: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC),
+	Published: time.Date(2018, 4, 21, 0, 0, 0, 0, time.UTC),
 }
 
 // LoadTemplate reads a Go text/template file whose output is the whole webhook
